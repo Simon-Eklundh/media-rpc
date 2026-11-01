@@ -26,6 +26,8 @@ class ABS_Server:
             "last_api_time": 0,
             "last_position": None,
             "is_playing": False,
+            "last_change_time": 0,
+            "last_change_position": None,
         }
 
     def fetch_data(self):
@@ -54,23 +56,39 @@ class ABS_Server:
                 self.abs_state["is_playing"] = False
 
             last_time = self.abs_state["last_position"]
-            last_api_time = self.abs_state["last_api_time"]
-            elapsed = now - last_api_time
 
-            if elapsed >= 10 and abs(current_time - last_time) < 1.0:
-                self.abs_state["is_playing"] = False
-                self.abs_state["last_position"] = current_time
-                self.abs_state["last_api_time"] = now
-                return None
+              # logic for which client icon to show
+            device_info = session.get("deviceInfo", {})
+            client = device_info.get("clientName")
+            if not client:
+                client = device_info.get("deviceName", "Unknown")
+                print(f"[DEBUG] Client name fallback to DeviceName: {client}")
+            match client:
+                case "AFinity":
+                    icon = "https://raw.githubusercontent.com/MakD/AFinity/refs/heads/master/screenshots/Logo/ic_launcher_round_mdpi.webp"
+                    time_limit = 20 # 15 on wifi, 60 on mobile data. not sure how this should be handled. (or if it should at all) might need to be set to 70s....
+                case "Absorb":
+                    icon = "https://raw.githubusercontent.com/pounat/absorb/refs/heads/main/assets/icon/app_icon.png"
+                    time_limit = 30
+                case _:
+                    icon = "https://raw.githubusercontent.com/advplyr/audiobookshelf/refs/heads/master/client/static/Logo.png"
+                    time_limit = 20
 
-            elif abs(current_time - last_time) >= 1.0:
+            if abs(current_time - last_time) >= 1.0:
                 self.abs_state["is_playing"] = True
+                self.abs_state["last_change_time"] = now
+                self.abs_state["last_change_position"] = current_time
+            elif now - self.abs_state["last_change_time"] >= time_limit:
+                self.abs_state["is_playing"] = False
 
             self.abs_state["last_position"] = current_time
             self.abs_state["last_api_time"] = now
 
             if not self.abs_state["is_playing"]:
                 return None
+
+            # the client only saves its position every so often, so estimate where it is now
+            current_time = self.abs_state["last_change_position"] + (now - self.abs_state["last_change_time"])
 
             meta = session.get("mediaMetadata", {})
             display_title = session.get("displayTitle", "Unknown")
@@ -171,17 +189,7 @@ class ABS_Server:
                 if DEFAULT_AUDIOBOOKSHELF_SERVER_NAME
                 else ""
             )
-            # logic for which client icon to show
-            device_info = session.get("deviceInfo", {})
-            client = device_info.get("clientName")
-            if not client:
-                client = device_info.get("deviceName", "Unknown")
-                print(f"[DEBUG] Client name fallback to DeviceName: {client}")
-            match client:
-                case "AFinity":
-                    icon = "https://raw.githubusercontent.com/MakD/AFinity/refs/heads/master/screenshots/Logo/ic_launcher_round_mdpi.webp"
-                case _:
-                    icon = "https://raw.githubusercontent.com/advplyr/audiobookshelf/refs/heads/master/client/static/Logo.png"
+          
             print(
                 f"[ABS] timestamps for {display_title} - start: {start_ts}, end: {end_ts}"
             )
