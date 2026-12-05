@@ -10,7 +10,7 @@ load_dotenv(env_path)
 from cache_handler import load_caches
 from discord_connection.discord_interface import DiscordHandler
 from discord_connection.presence_links import add_links
-from media_server_connection.media_server_interface import MediaServerInterface
+from media_server_connection.media_server_interface import MediaServerInterface, POLL_INTERVAL
 
 discord_handler = None
 
@@ -64,7 +64,7 @@ def run_loop():
             discord_handler.update_presence(activity)
         else:
             discord_handler.clear_presence()
-        time.sleep(15)
+        time.sleep(POLL_INTERVAL)
 
 
 def main():

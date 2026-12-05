@@ -1,15 +1,25 @@
 import os
 import requests
 import time
+from collections import deque
 
 from cache_handler import (
     get_cover_cache_key,
     get_poster_cache_key,
-    save_cover_cache,
     set_cover_cache_key,
     set_poster_cache_key,
 )
 from .media_links import media_link, media_links
+from .media_server_interface import POLL_INTERVAL
+
+# clients only save their position every so often, and how often depends on the
+# client and its network (AFinity: 15s on wifi, 60s on mobile data; Absorb: 20s/60s).
+# so the pause timeout is learned from the gaps between position changes we observe.
+SYNC_GAPS_TO_KEEP = 4
+# assumed gap until one has been observed; generous so a session that starts on
+# mobile data doesn't flicker
+INITIAL_SYNC_GAP = 75
+PAUSE_TIMEOUT_SLACK = 5
 
 USE_CHAPTER_TITLE = os.getenv("USE_CHAPTER_TITLE", "False").lower() == "true"
 DEFAULT_AUDIOBOOKSHELF_SERVER_NAME = os.getenv(
@@ -29,6 +39,27 @@ class ABS_Server:
             "last_change_time": 0,
             "last_change_position": None,
         }
+        # recent wall-clock gaps between observed position changes during playback
+        self.sync_gaps = deque(maxlen=SYNC_GAPS_TO_KEEP)
+
+    def pause_timeout(self):
+        # a sync can land just after a poll, so we may see it up to a poll interval late
+        expected_gap = max(self.sync_gaps) if self.sync_gaps else INITIAL_SYNC_GAP
+        return expected_gap + POLL_INTERVAL + PAUSE_TIMEOUT_SLACK
+
+    def record_sync_gap(self, now, current_time):
+        prev_position = self.abs_state["last_change_position"]
+        if prev_position is None:
+            return
+        gap = now - self.abs_state["last_change_time"]
+        advance = current_time - prev_position
+        # only learn from gaps where it kept playing the whole time, which leaves out
+        # pauses and seeks (the range allows playback speeds from about 0.5x to 4x)
+        if 0.5 * gap <= advance <= 4 * gap:
+            self.sync_gaps.append(gap)
+            print(
+                f"[ABS] Position synced after {gap:.0f}s, pause timeout now {self.pause_timeout():.0f}s"
+            )
 
     def fetch_data(self):
         session = None
@@ -66,20 +97,23 @@ class ABS_Server:
             match client:
                 case "AFinity":
                     icon = "https://raw.githubusercontent.com/MakD/AFinity/refs/heads/master/screenshots/Logo/ic_launcher_round_mdpi.webp"
-                    time_limit = 20 # 15 on wifi, 60 on mobile data. not sure how this should be handled. (or if it should at all) might need to be set to 70s....
                 case "Absorb":
                     icon = "https://raw.githubusercontent.com/pounat/absorb/refs/heads/main/assets/icon/app_icon.png"
-                    time_limit = 30
                 case _:
                     icon = "https://raw.githubusercontent.com/advplyr/audiobookshelf/refs/heads/master/client/static/Logo.png"
-                    time_limit = 20
 
             if abs(current_time - last_time) >= 1.0:
+                self.record_sync_gap(now, current_time)
                 self.abs_state["is_playing"] = True
                 self.abs_state["last_change_time"] = now
                 self.abs_state["last_change_position"] = current_time
-            elif now - self.abs_state["last_change_time"] >= time_limit:
+            elif (
+                self.abs_state["is_playing"]
+                and now - self.abs_state["last_change_time"] > self.pause_timeout()
+            ):
                 self.abs_state["is_playing"] = False
+                # the network may be different when playback resumes, so start generous again
+                self.sync_gaps.clear()
 
             self.abs_state["last_position"] = current_time
             self.abs_state["last_api_time"] = now

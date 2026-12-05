@@ -1,5 +1,7 @@
 import os
 
+# seconds between polls of the media servers in media_rpc.run_loop
+POLL_INTERVAL = 15
 
 
 class MediaServerInterface:
