@@ -1,7 +1,8 @@
 import os
-import requests
 import time
 from collections import deque
+
+import requests
 
 from cache_handler import (
     get_cover_cache_key,
@@ -9,6 +10,7 @@ from cache_handler import (
     set_cover_cache_key,
     set_poster_cache_key,
 )
+
 from .media_links import media_link, media_links
 from .media_server_interface import POLL_INTERVAL
 
@@ -88,7 +90,7 @@ class ABS_Server:
 
             last_time = self.abs_state["last_position"]
 
-              # logic for which client icon to show
+            # logic for which client icon to show
             device_info = session.get("deviceInfo", {})
             client = device_info.get("clientName")
             if not client:
@@ -122,7 +124,9 @@ class ABS_Server:
                 return None
 
             # the client only saves its position every so often, so estimate where it is now
-            current_time = self.abs_state["last_change_position"] + (now - self.abs_state["last_change_time"])
+            current_time = self.abs_state["last_change_position"] + (
+                now - self.abs_state["last_change_time"]
+            )
 
             meta = session.get("mediaMetadata", {})
             display_title = session.get("displayTitle", "Unknown")
@@ -163,7 +167,9 @@ class ABS_Server:
                 if season and episode_num:
                     line1 = f"{line1} (S{season}:E{episode_num})"
 
-                links = media_links(media_link("apple_podcasts", item_metadata.get("itunesId")))
+                links = media_links(
+                    media_link("apple_podcasts", item_metadata.get("itunesId"))
+                )
             else:
                 line1 = self.get_chapter_name(item_details, current_time)
                 if not line1:
@@ -172,7 +178,10 @@ class ABS_Server:
 
                 links = media_links(
                     media_link("audible", str(item_metadata.get("asin") or "").upper()),
-                    media_link("openlibrary", str(item_metadata.get("isbn") or "").replace("-", "")),
+                    media_link(
+                        "openlibrary",
+                        str(item_metadata.get("isbn") or "").replace("-", ""),
+                    ),
                 )
 
             cover = self.get_abs_cover(item_id)
@@ -223,7 +232,7 @@ class ABS_Server:
                 if DEFAULT_AUDIOBOOKSHELF_SERVER_NAME
                 else ""
             )
-          
+
             print(
                 f"[ABS] timestamps for {display_title} - start: {start_ts}, end: {end_ts}"
             )
@@ -307,9 +316,8 @@ class ABS_Server:
                 )
                 set_poster_cache_key(cache_key, img)
                 return img
-        except:
+        except Exception as e:
             print(
-                f"[iTunes Cover] Failed to fetch cover for {title} by {author}, using fallback icon"
+                f"[iTunes Cover] Failed to fetch cover for {title} by {author}, using fallback icon: {e}"
             )
-            pass
         return "https://cdn-icons-png.flaticon.com/512/6135/6135126.png"
